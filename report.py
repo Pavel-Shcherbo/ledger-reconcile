@@ -5,6 +5,8 @@ import html
 import json
 from pathlib import Path
 
+from reconcile import group_status
+
 REASONS = {
     "matched": "One record on each side, with equal signed amounts.",
     "amount_mismatch": "Same reference and currency, different signed amounts.",
@@ -26,16 +28,39 @@ def require_object(value, name):
 
 def render(report):
     require_object(report, "Report")
-    if report.get("schema_version") != 1:
+    if type(report.get("schema_version")) is not int or report["schema_version"] != 1:
         raise ValueError("Unsupported report schema")
     input_proofs = require_object(report.get("inputs", {}), "Input provenance")
     currency_totals = require_object(report["totals_by_currency"], "Currency totals")
+    if not isinstance(report["items"], list):
+        raise ValueError("Items must be a list")
     rows = []
     counts = {status: 0 for status in REASONS}
     for item in report["items"]:
+        require_object(item, "Item")
         status = item["status"]
-        if status not in REASONS:
+        if not isinstance(status, str) or status not in REASONS:
             raise ValueError("Unknown reconciliation status")
+        amounts = []
+        for side in ("left", "right"):
+            records = item[side]
+            if not isinstance(records, list):
+                raise ValueError("Records must be a list")
+            side_amounts = []
+            for record in records:
+                require_object(record, "Record")
+                if not isinstance(record["record_id"], str):
+                    raise ValueError("Record IDs must be strings")
+                if type(record["amount_minor"]) is not int:
+                    raise ValueError("Amounts must be integer minor units")
+                side_amounts.append(record["amount_minor"])
+            amounts.append(side_amounts)
+        if status != group_status(*amounts):
+            raise ValueError("Status does not match record amounts and cardinality")
+        if type(item["delta_minor"]) is not int or item["delta_minor"] != sum(
+            amounts[0]
+        ) - sum(amounts[1]):
+            raise ValueError("Delta does not match record amounts")
         counts[status] += 1
         sides = []
         for side in ("left", "right"):

@@ -68,6 +68,45 @@ class ReportTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     render(data)
 
+    def test_inconsistent_groups_fail_before_creating_html(self):
+        cases = []
+        for mutation in ("status", "delta", "bool_amount", "empty", "record_type"):
+            data = copy.deepcopy(self.report)
+            item = next(i for i in data["items"] if i["status"] == "amount_mismatch")
+            if mutation == "status":
+                item["status"] = "matched"
+            elif mutation == "delta":
+                item["delta_minor"] = 0
+            elif mutation == "bool_amount":
+                item["left"][0]["amount_minor"] = True
+            elif mutation == "empty":
+                item["left"] = item["right"] = []
+            else:
+                item["left"] = [None]
+            cases.append(data)
+        data = copy.deepcopy(self.report)
+        data["schema_version"] = True
+        cases.append(data)
+        with tempfile.TemporaryDirectory() as folder:
+            source, output = Path(folder) / "report.json", Path(folder) / "report.html"
+            for index, data in enumerate(cases):
+                with self.subTest(case=index):
+                    source.write_text(json.dumps(data), encoding="utf-8")
+                    result = subprocess.run(
+                        [
+                            sys.executable,
+                            str(Path(__file__).with_name("report.py")),
+                            str(source),
+                            "--output",
+                            str(output),
+                        ],
+                        capture_output=True,
+                        timeout=30,
+                    )
+                    self.assertEqual(result.returncode, 2)
+                    self.assertNotIn(b"Traceback", result.stderr)
+                    self.assertFalse(output.exists())
+
     def test_empty_report_is_renderable(self):
         page = render(reconcile([], []))
         parsed = PageParser()
