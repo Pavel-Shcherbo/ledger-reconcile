@@ -15,8 +15,9 @@ node test_filters.cjs exceptions.html
 ```
 
 HTML generation checks every group's status and delta against its record counts
-and integer amounts before creating the page. This does not authenticate source
-files or validate the complete report schema.
+and integer amounts before creating the page. Full-export currency totals are
+recomputed from every group and must match the JSON totals. This does not
+authenticate source files or validate the complete report schema.
 
 Open `exceptions.html` in a browser. The report includes status/search filters,
 side-by-side records, explanations, full-export currency totals and input hashes.

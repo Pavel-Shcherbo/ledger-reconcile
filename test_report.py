@@ -107,6 +107,27 @@ class ReportTests(unittest.TestCase):
                     self.assertNotIn(b"Traceback", result.stderr)
                     self.assertFalse(output.exists())
 
+    def test_currency_totals_must_agree_with_records(self):
+        for mutation in ("amount", "delta", "missing", "extra", "bool"):
+            with self.subTest(mutation=mutation):
+                data = copy.deepcopy(self.report)
+                currency = next(iter(data["totals_by_currency"]))
+                totals = data["totals_by_currency"][currency]
+                if mutation == "amount":
+                    totals["left_minor"] += 1
+                elif mutation == "delta":
+                    totals["delta_minor"] += 1
+                elif mutation == "missing":
+                    del data["totals_by_currency"][currency]
+                elif mutation == "extra":
+                    data["totals_by_currency"]["ZZZ"] = dict(
+                        left_minor=0, right_minor=0, delta_minor=0
+                    )
+                else:
+                    totals["left_minor"] = True
+                with self.assertRaises(ValueError):
+                    render(data)
+
     def test_empty_report_is_renderable(self):
         page = render(reconcile([], []))
         parsed = PageParser()

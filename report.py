@@ -34,6 +34,7 @@ def render(report):
     currency_totals = require_object(report["totals_by_currency"], "Currency totals")
     if not isinstance(report["items"], list):
         raise ValueError("Items must be a list")
+    computed_totals = {}
     rows = []
     counts = {status: 0 for status in REASONS}
     for item in report["items"]:
@@ -61,6 +62,15 @@ def render(report):
             amounts[0]
         ) - sum(amounts[1]):
             raise ValueError("Delta does not match record amounts")
+        currency = item["currency"]
+        if not isinstance(currency, str):
+            raise ValueError("Currency must be a string")
+        total = computed_totals.setdefault(
+            currency, {"left_minor": 0, "right_minor": 0, "delta_minor": 0}
+        )
+        total["left_minor"] += sum(amounts[0])
+        total["right_minor"] += sum(amounts[1])
+        total["delta_minor"] += item["delta_minor"]
         counts[status] += 1
         sides = []
         for side in ("left", "right"):
@@ -83,6 +93,15 @@ def render(report):
             f"<td>{sides[1]}</td><td>{escape(item['delta_minor'])}</td>"
             f"<td>{REASONS[status]}</td></tr>"
         )
+    if set(currency_totals) != set(computed_totals):
+        raise ValueError("Currency totals do not match report currencies")
+    for currency, expected in computed_totals.items():
+        supplied = require_object(currency_totals[currency], "Currency total")
+        if any(
+            type(supplied.get(k)) is not int or supplied[k] != v
+            for k, v in expected.items()
+        ):
+            raise ValueError("Currency totals do not match record amounts")
     options = '<option value="all">All statuses</option>' + "".join(
         f'<option value="{s}">{s.replace("_", " ")} ({n})</option>'
         for s, n in counts.items()
