@@ -41,6 +41,24 @@ Multiple records sharing a reference and currency are **ambiguous**, even if sum
 
 ## Run the correction demo
 
+### Create a portable review package
+
+```sh
+python3 bundle.py examples/ledger.csv examples/provider.csv --output review.zip
+```
+
+The ZIP contains `report.json`, `report.html`, `exceptions.csv` and
+`manifest.json`. All views use one reconciliation result; the manifest records
+input hashes and SHA-256 for the three report files (not for itself). Input CSV
+files are not included, but report records and identifiers are included.
+Exit 1 means the package was created with exceptions, 0 means no exceptions,
+and 2 means an input/output error. Extract the ZIP before opening the HTML.
+
+A finished temporary ZIP is linked into place exclusively, refusing existing
+files and symlinks. The destination filesystem must support hard links.
+Temporary files are cleaned on failure. This does not claim directory durability
+across power loss. Native HTML and spreadsheet runtime review remain separate.
+
 ### Export exceptions for manual review
 
 ```sh
