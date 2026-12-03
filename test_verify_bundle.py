@@ -1,0 +1,91 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+from bundle import create_bundle
+from verify_bundle import verify_bundle
+
+ROOT = Path(__file__).parent
+
+
+class VerifyBundleTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.archive = self.root / "review.zip"
+        source = ROOT / "examples/ledger.csv"
+        create_bundle(source, ROOT / "examples/provider.csv", self.archive)
+
+    def rewrite(self, mutate):
+        with zipfile.ZipFile(self.archive) as z:
+            files = {n: z.read(n) for n in z.namelist()}
+        mutate(files)
+        output = self.root / "changed.zip"
+        with zipfile.ZipFile(output, "w") as z:
+            for name, data in files.items():
+                z.writestr(name, data)
+        return output
+
+    def test_cli_verifies_without_extraction_or_archive_changes(self):
+        before = self.archive.read_bytes()
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "verify_bundle.py"), str(self.archive)],
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(json.loads(result.stdout)["verified_files"]), 3)
+        self.assertEqual(self.archive.read_bytes(), before)
+        self.assertEqual(list(self.root.iterdir()), [self.archive])
+
+    def test_tampering_missing_members_and_extra_paths_fail(self):
+        for mutation in ("tamper", "missing", "extra"):
+            with self.subTest(mutation=mutation):
+
+                def change(files):
+                    if mutation == "tamper":
+                        files["report.html"] += b"changed"
+                    elif mutation == "missing":
+                        del files["report.json"]
+                    else:
+                        files["../unexpected"] = b"extra"
+
+                output = self.rewrite(change)
+                result = subprocess.run(
+                    [sys.executable, str(ROOT / "verify_bundle.py"), str(output)],
+                    capture_output=True,
+                    timeout=30,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn(b"Traceback", result.stderr)
+                self.assertFalse(result.stdout)
+
+    def test_duplicate_members_bad_manifest_and_size_limit_fail(self):
+        output = self.root / "duplicate.zip"
+        with zipfile.ZipFile(self.archive) as z, zipfile.ZipFile(output, "w") as dest:
+            for name in z.namelist():
+                dest.writestr(name, z.read(name))
+            dest.writestr("report.json", b"duplicate")
+        with self.assertRaises(ValueError):
+            verify_bundle(output)
+        for payload in (
+            b"[]",
+            b'{"schema_version":1,"schema_version":1}',
+            b'{"schema_version":true}',
+            b'{"schema_version":1,"sha256":{}}',
+        ):
+            with self.subTest(payload=payload):
+                output = self.rewrite(
+                    lambda files: files.update({"manifest.json": payload})
+                )
+                with self.assertRaises(ValueError):
+                    verify_bundle(output)
+        with patch("verify_bundle.MAX_MEMBER_BYTES", 1):
+            with self.assertRaises(ValueError):
+                verify_bundle(self.archive)

@@ -59,6 +59,24 @@ files and symlinks. The destination filesystem must support hard links.
 Temporary files are cleaned on failure. This does not claim directory durability
 across power loss. Native HTML and spreadsheet runtime review remain separate.
 
+### Verify a received review package
+
+```sh
+python3 verify_bundle.py review.zip
+```
+
+This reads the archive without extracting or modifying it and checks exactly
+four unique member names, manifest schema 1 and SHA-256 for all three reports.
+Exit 0 means the internal hashes match; exit 2 means verification failed.
+It does not mean there are no reconciliation exceptions, authenticate the sender,
+validate report semantics or prove completeness of the source exports. A modified
+file and a correspondingly modified manifest can still pass.
+
+Verification accepts archives up to 256 MiB, each report up to 64 MiB uncompressed,
+and the manifest up to 1 MiB. Duplicate manifest keys and unexpected member paths
+are rejected. Larger packages need a separate review process; creation does not
+currently enforce these verification limits.
+
 ### Export exceptions for manual review
 
 ```sh
