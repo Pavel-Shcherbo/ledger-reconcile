@@ -74,6 +74,23 @@ class BundleTests(unittest.TestCase):
             self.assertEqual(list(Path(folder).iterdir()), [])
             self.assertEqual(source.read_bytes(), before)
 
+    def test_identical_inputs_ignore_clock_and_output_location(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first, second = Path(folder) / "first.zip", Path(folder) / "second.zip"
+            source = ROOT / "examples/ledger.csv"
+            provider = ROOT / "examples/provider.csv"
+            for path, year in ((first, 2026), (second, 2030)):
+                with patch(
+                    "zipfile.time.localtime",
+                    return_value=(year, 1, 2, 3, 4, 6, 0, 0, 0),
+                ):
+                    create_bundle(source, provider, path)
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            with zipfile.ZipFile(first) as archive:
+                for info in archive.infolist():
+                    self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
+                    self.assertEqual(info.external_attr >> 16, 0o600)
+
     def test_invalid_input_creates_no_output(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "invalid.csv"

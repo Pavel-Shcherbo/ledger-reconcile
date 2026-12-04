@@ -51,6 +51,12 @@ The ZIP contains `report.json`, `report.html`, `exceptions.csv` and
 `manifest.json`. All views use one reconciliation result; the manifest records
 input hashes and SHA-256 for the three report files (not for itself). Input CSV
 files are not included, but report records and identifiers are included.
+Archive member timestamps and permission metadata are fixed. Identical input
+bytes in the same code/Python/zlib environment produce identical ZIP bytes,
+independent of execution time and output filename. The fixed 1980 ZIP date is
+format metadata, not a financial event or generation timestamp. Cross-version
+compressed-byte reproducibility is not guaranteed.
+
 Exit 1 means the package was created with exceptions, 0 means no exceptions,
 and 2 means an input/output error. Extract the ZIP before opening the HTML.
 
