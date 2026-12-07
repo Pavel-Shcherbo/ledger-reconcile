@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 import sys
@@ -65,6 +66,46 @@ class VerifyBundleTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertNotIn(b"Traceback", result.stderr)
                 self.assertFalse(result.stdout)
+
+    def test_external_hash_detects_replacement_with_valid_internal_hashes(self):
+        expected = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        self.assertEqual(
+            len(verify_bundle(self.archive, expected)["verified_files"]), 3
+        )
+
+        def change(files):
+            files["report.html"] += b"replacement"
+            manifest = json.loads(files["manifest.json"])
+            manifest["sha256"]["report.html"] = hashlib.sha256(
+                files["report.html"]
+            ).hexdigest()
+            files["manifest.json"] = json.dumps(manifest).encode()
+
+        output = self.rewrite(change)
+        self.assertEqual(len(verify_bundle(output)["verified_files"]), 3)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "verify_bundle.py"),
+                str(output),
+                "--expected-sha256",
+                expected,
+            ],
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"Archive SHA-256 mismatch", result.stderr)
+        self.assertNotIn(b"Traceback", result.stderr)
+        self.assertFalse(result.stdout)
+
+    def test_invalid_external_hash_and_archive_limit_fail(self):
+        for value in ("", "a" * 63, "A" * 64, 123):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                verify_bundle(self.archive, value)
+        with patch("verify_bundle.MAX_ARCHIVE_BYTES", 1):
+            with self.assertRaises(ValueError):
+                verify_bundle(self.archive, "a" * 64)
 
     def test_duplicate_members_bad_manifest_and_size_limit_fail(self):
         output = self.root / "duplicate.zip"

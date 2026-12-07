@@ -78,6 +78,14 @@ It does not mean there are no reconciliation exceptions, authenticate the sender
 validate report semantics or prove completeness of the source exports. A modified
 file and a correspondingly modified manifest can still pass.
 
+If you obtained the archive SHA-256 through a separate trusted channel, pass it
+as `--expected-sha256` (64 lowercase hexadecimal characters). The verifier then
+checks the whole archive before inspecting its contents, using the same open
+file. A replacement archive with updated internal hashes is rejected when it
+differs from that expected hash. A hash distributed alongside a replacement
+archive provides no independent trust. Keep the file unchanged while verifying;
+this is not protection against concurrent writes to the open file.
+
 Verification accepts archives up to 256 MiB, each report up to 64 MiB uncompressed,
 and the manifest up to 1 MiB. Duplicate manifest keys and unexpected member paths
 are rejected. Larger packages need a separate review process; creation does not
