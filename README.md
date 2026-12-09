@@ -69,6 +69,7 @@ across power loss. Native HTML and spreadsheet runtime review remain separate.
 
 ```sh
 python3 verify_bundle.py review.zip
+python3 verify_bundle.py review.zip --check-views
 ```
 
 This reads the archive without extracting or modifying it and checks exactly
@@ -85,6 +86,14 @@ file. A replacement archive with updated internal hashes is rejected when it
 differs from that expected hash. A hash distributed alongside a replacement
 archive provides no independent trust. Keep the file unchanged while verifying;
 this is not protection against concurrent writes to the open file.
+
+Optional `--check-views` regenerates HTML and exception CSV from the bundled JSON
+using this installed version, then requires exact byte matches. This detects
+divergent views even when their manifest hashes were updated. Use the same
+renderer version as the creator: formatting changes can also cause a mismatch.
+It applies the renderers' input checks, but does not independently validate the
+original exports, sender identity or accounting correctness. The default remains
+byte-integrity verification only. Both verification options can be combined.
 
 Verification accepts archives up to 256 MiB, each report up to 64 MiB uncompressed,
 and the manifest up to 1 MiB. Duplicate manifest keys and unexpected member paths

@@ -1,6 +1,7 @@
 """Check review ZIP membership and manifest hashes without extracting files."""
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -8,6 +9,9 @@ import re
 import zipfile
 import zlib
 from pathlib import Path
+
+from exceptions_csv import render_csv
+from report import render
 
 REPORT_FILES = {"report.json", "report.html", "exceptions.csv"}
 MAX_MEMBER_BYTES = 64 * 1024 * 1024
@@ -19,12 +23,12 @@ def unique_object(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("Duplicate manifest key")
+            raise ValueError("Duplicate JSON key")
         result[key] = value
     return result
 
 
-def verify_bundle(path, expected_sha256=None):
+def verify_bundle(path, expected_sha256=None, check_views=False):
     """Verify internal byte integrity, not origin or accounting correctness."""
     if expected_sha256 is not None and (
         not isinstance(expected_sha256, str)
@@ -48,10 +52,10 @@ def verify_bundle(path, expected_sha256=None):
             if digest.hexdigest() != expected_sha256:
                 raise ValueError("Archive SHA-256 mismatch")
             source.seek(0)
-        return verify_contents(source)
+        return verify_contents(source, check_views)
 
 
-def verify_contents(source):
+def verify_contents(source, check_views=False):
     with zipfile.ZipFile(source) as archive:
         names = archive.namelist()
         if len(names) != 4 or set(names) != REPORT_FILES | {"manifest.json"}:
@@ -87,19 +91,40 @@ def verify_contents(source):
             actual = hashlib.sha256(read_member(name, MAX_MEMBER_BYTES)).hexdigest()
             if actual != digest:
                 raise ValueError(f"SHA-256 mismatch: {name}")
-    return {"verified_files": sorted(REPORT_FILES), "manifest_schema": 1}
+        if check_views:
+            report = json.loads(
+                read_member("report.json", MAX_MEMBER_BYTES),
+                object_pairs_hook=unique_object,
+            )
+            for name, renderer in (
+                ("report.html", render),
+                ("exceptions.csv", render_csv),
+            ):
+                expected = renderer(report).encode("utf-8")
+                if expected != read_member(name, MAX_MEMBER_BYTES):
+                    raise ValueError(f"Report view mismatch: {name}")
+    result = {"verified_files": sorted(REPORT_FILES), "manifest_schema": 1}
+    if check_views:
+        result["verified_views"] = ["report.html", "exceptions.csv"]
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--expected-sha256", help="Archive hash from a trusted source")
+    parser.add_argument(
+        "--check-views", action="store_true", help="Regenerate views using this version"
+    )
     args = parser.parse_args()
     try:
-        result = verify_bundle(args.archive, args.expected_sha256)
+        result = verify_bundle(args.archive, args.expected_sha256, args.check_views)
     except (
         OSError,
         ValueError,
+        KeyError,
+        TypeError,
+        csv.Error,
         zipfile.BadZipFile,
         zlib.error,
         RuntimeError,

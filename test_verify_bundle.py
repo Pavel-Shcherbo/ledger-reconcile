@@ -107,6 +107,55 @@ class VerifyBundleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_bundle(self.archive, "a" * 64)
 
+    def test_check_views_cli_accepts_generated_reports(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "verify_bundle.py"),
+                str(self.archive),
+                "--check-views",
+            ],
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout)["verified_views"],
+            ["report.html", "exceptions.csv"],
+        )
+
+    def test_check_views_rejects_rehashed_divergent_views_and_bad_json(self):
+        for name, payload in (
+            ("report.html", b"different HTML"),
+            ("exceptions.csv", b"different CSV"),
+            ("report.json", b'{"schema_version":1}'),
+        ):
+            with self.subTest(name=name):
+
+                def change(files):
+                    files[name] = payload
+                    manifest = json.loads(files["manifest.json"])
+                    manifest["sha256"][name] = hashlib.sha256(payload).hexdigest()
+                    files["manifest.json"] = json.dumps(manifest).encode()
+
+                output = self.rewrite(change)
+                self.assertEqual(len(verify_bundle(output)["verified_files"]), 3)
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(ROOT / "verify_bundle.py"),
+                        str(output),
+                        "--check-views",
+                    ],
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse(result.stdout)
+                self.assertNotIn(b"Traceback", result.stderr)
+
     def test_duplicate_members_bad_manifest_and_size_limit_fail(self):
         output = self.root / "duplicate.zip"
         with zipfile.ZipFile(self.archive) as z, zipfile.ZipFile(output, "w") as dest:
